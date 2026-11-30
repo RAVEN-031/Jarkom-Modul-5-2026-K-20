@@ -1,3 +1,605 @@
+# Laporan Praktikum Modul 5 — Operation Geofront
+
+**Kelompok K-20** · Komunikasi Data & Jaringan Komputer 2026
+
+| Item | Nilai |
+|---|---|
+| Controller | GNS3 3.0.6 — `http://10.4.89.246` |
+| Project | `K-20-MODUL-5` |
+| Prefix kelompok | `192.221.0.0/21` |
+| Image | `ardhptr21/debinet:latest` (router, MAGI, Tokyo3-Core) · `ardhptr21/alpinet:latest` (host) |
+| Sumber alamat | Google Sheet "Subnetting Modul 5" (tab `VLSM`) |
+
+**Pembagian kerja:** Soal 1–10 oleh satu anggota, Soal 11–19 oleh anggota lainnya.
+
+**Alur deploy:** seluruh konfigurasi node ditulis sebagai shell script di `/root/<NN>-<Node>.sh` (persisten),
+dan `/root/init.sh` menjalankan setiap `/root/[0-9]*.sh` secara berurutan saat node boot. Konfigurasi
+interface/IP non-router ditulis langsung ke `/etc/network/interfaces` melalui GNS3 (setara menu
+*Edit network configuration*), tanpa script di dalam node.
+
+---
+
+## Soal 1 — Markas Tanpa Peta (VLSM)
+
+### Tujuan Soal
+Membagi prefix kelompok `192.221.0.0/21` dengan VLSM untuk **17 LAN** dan **16 link antar-router**,
+urut dari kebutuhan terbesar. Tabel harus memuat network, prefix, gateway, broadcast, IP terpakai, dan
+sisa; disertai gambar pohon IP.
+
+### Aturan yang Dipakai
+- **Gateway = IP usable pertama** subnet (glosarium).
+- **Node di switch** menerima IP usable berikutnya sesuai urutan penulisan nama pada gambar.
+- **Sisa IP = usable − (jumlah host + 1 gateway)** — gateway memakai satu alamat usable.
+- **Urutan VLSM:** kebutuhan terbesar dulu; bila ukuran sama, LAN didahulukan daripada link, lalu urutan tabel.
+- **Tie-break** menghasilkan urutan `/29`: Lab, Radar, Terminal, Cage, Dogma, Monolith.
+
+### Hasil Pembagian (ringkasan)
+
+| No | Subnet | Network | Prefix | Gateway | Broadcast | Sisa |
+|---|---|---|---|---|---|---|
+| 1 | Quarters | 192.221.0.0 | /23 | 192.221.0.1 | 192.221.1.255 | 9 |
+| 2 | Comm | 192.221.2.0 | /24 | 192.221.2.1 | 192.221.2.255 | 53 |
+| 3 | Hangar | 192.221.3.0 | /25 | 192.221.3.1 | 192.221.3.127 | 25 |
+| 4 | Bunker | 192.221.3.128 | /26 | 192.221.3.129 | 192.221.3.191 | 6 |
+| 5 | Medic | 192.221.3.192 | /27 | 192.221.3.193 | 192.221.3.223 | 3 |
+| 6 | Relay | 192.221.3.224 | /27 | 192.221.3.225 | 192.221.3.255 | 4 |
+| 7 | Garden | 192.221.4.0 | /27 | 192.221.4.1 | 192.221.4.31 | 15 |
+| 8 | Dock | 192.221.4.32 | /28 | 192.221.4.33 | 192.221.4.47 | 1 |
+| 9 | Lab | 192.221.4.48 | /29 | 192.221.4.49 | 192.221.4.55 | 0 |
+| 10 | Radar | 192.221.4.56 | /29 | 192.221.4.57 | 192.221.4.63 | 1 |
+| 11 | Terminal | 192.221.4.64 | /29 | 192.221.4.65 | 192.221.4.71 | 2 |
+| 12 | Cage | 192.221.4.72 | /29 | 192.221.4.73 | 192.221.4.79 | 2 |
+| 13 | Dogma | 192.221.4.80 | /29 | 192.221.4.81 | 192.221.4.87 | 3 |
+| 14 | Monolith | 192.221.4.88 | /29 | 192.221.4.89 | 192.221.4.95 | 3 |
+| 15 | Archive | 192.221.4.96 | /30 | 192.221.4.97 | 192.221.4.99 | 0 |
+| 16 | Intel | 192.221.4.100 | /30 | 192.221.4.101 | 192.221.4.103 | 0 |
+| 17 | Cmd | 192.221.4.104 | /30 | 192.221.4.105 | 192.221.4.107 | 0 |
+
+16 link router-router memakai `/30` berurutan `192.221.4.108/30` … `192.221.4.168/30`
+(Gendo-Yui, Yui-Shinji, Gendo-Fuyutsuki, Gendo-Shigeru, Gendo-Misato, Fuyutsuki-Toji, Gendo-Kaji,
+Gendo-Asuka, Yui-Mari, Yui-Rei, Fuyutsuki-Maya, Shigeru-Makoto, Asuka-Kensuke, Asuka-Ritsuko,
+Gendo-Hikari, Hikari-Kaworu). Alokasi berakhir di `192.221.4.171`, masih di dalam `/21`.
+
+### Perhitungan Satu Subnet (contoh: Quarters, 500 host)
+```
+Kebutuhan = 500 host + 1 gateway = 501 alamat usable
+/23 → 2^(32-23) = 512 alamat total → 512 − 2 = 510 usable
+510 ≥ 501  ✓  (prefix terkecil yang muat)
+Network   : 192.221.0.0
+Gateway   : 192.221.0.1      (usable pertama)
+Broadcast : 192.221.1.255
+Rentang   : 192.221.0.2 – 192.221.1.254
+Sisa      : 510 − 501 = 9
+```
+
+### Catatan Garden
+Garden butuh 14 host. `/28` hanya menyediakan **14 usable**, sedangkan kebutuhan menjadi
+**14 + 1 gateway = 15**. Karena itu Garden memakai **`/27`** (30 usable, sisa 15), dan seluruh subnet
+setelahnya bergeser 16 alamat. Ini adalah satu-satunya baris yang prefixnya berubah akibat aturan gateway.
+
+### Catatan CIDR
+Urutan "kebutuhan terbesar dulu" membuat subnet tiap cabang tersebar, sehingga **tidak ada cabang yang
+tepat membentuk satu CIDR**. Penggabungan yang valid secara aritmetika (mis. Hangar+Bunker+Medic+Relay
+→ `192.221.3.0/24`) justru mencampur subnet dari cabang berbeda, sehingga tidak boleh diiklankan sebagai
+satu rute. Karena klausa peringkasan pada soal 3 bersifat kondisional ("jika bisa digabung tepat"),
+soal 3 diselesaikan dengan rute per-subnet.
+
+---
+
+## Soal 2 — Geofront Gelap Gulita (Alamat Router + IP Forwarding)
+
+### Tujuan Soal
+Memberi IP pada **setiap interface router** sesuai soal 1, mengaktifkan IP forwarding di semua router,
+dan hanya **Gendo** yang memperoleh alamat dari NAT1 melalui DHCP.
+
+### Script
+Satu script per router: `scripts/02-addressing/<Node>.sh` → `/root/02-<Node>.sh`.
+Script menulis `/etc/network/interfaces` (persisten) lalu menerapkannya langsung dengan `ip`.
+Contoh representatif: **`Soal_2.sh`** (Fuyutsuki).
+
+```sh
+cat > /etc/network/interfaces <<'EOC'
+auto lo
+iface lo inet loopback
+
+# LAN Switch-Terminal
+auto eth0
+iface eth0 inet static
+    address 192.221.4.65/29
+# to Gendo
+auto eth1
+iface eth1 inet static
+    address 192.221.4.118/30
+# to Maya
+auto eth2
+iface eth2 inet static
+    address 192.221.4.149/30
+# to Toji
+auto eth3
+iface eth3 inet static
+    address 192.221.4.129/30
+EOC
+
+ip link set lo up
+ip addr flush dev eth0 2>/dev/null
+ip addr add 192.221.4.65/29 dev eth0
+ip link set eth0 up
+# ... (eth1..eth3 sama polanya)
+
+echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || sysctl -w net.ipv4.ip_forward=1 >/dev/null
+grep -q '^net.ipv4.ip_forward' /etc/sysctl.conf 2>/dev/null || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf
+```
+
+### Peta Interface (dari kabel topologi)
+
+| Router | eth0 (LAN) | Interface link |
+|---|---|---|
+| Gendo | Cmd `.4.105/30` | eth1 **DHCP (NAT1)**, eth2 Yui `.4.109`, eth3 Hikari `.4.165`, eth4 Fuyutsuki `.4.117`, eth5 Shigeru `.4.121`, eth6 Misato `.4.125`, eth8 Kaji `.4.133`, eth9 Asuka `.4.137` |
+| Yui | Hangar `.3.1/25` | Gendo `.4.110`, Mari `.4.141`, Rei `.4.145`, Shinji `.4.113` |
+| Fuyutsuki | Terminal `.4.65/29` | Gendo `.4.118`, Maya `.4.149`, Toji `.4.129` |
+| Asuka | Archive `.4.97/30` | Gendo `.4.138`, Kensuke `.4.157`, Ritsuko `.4.161` |
+| Shigeru | Monolith `.4.89/29` | Gendo `.4.122`, Makoto `.4.153` |
+| Hikari | Comm `.2.1/24` | Gendo `.4.166`, Kaworu `.4.169` |
+| lainnya | 1 LAN | 1–2 link sesuai topologi |
+
+### Cara Uji
+```sh
+# di setiap router
+ip -br a
+cat /proc/sys/net/ipv4/ip_forward      # harus 1
+
+# ping dua ujung tiap link router-router, contoh:
+#   Gendo 192.221.4.109  <->  Yui 192.221.4.110
+#   Gendo 192.221.4.117  <->  Fuyutsuki 192.221.4.118
+```
+
+### Hasil
+`ip -br a` pada Gendo menampilkan 8 alamat statis + lease DHCP `192.168.122.159/24` pada eth1;
+`ip_forward` bernilai `1` di seluruh 17 router. Ping dua ujung link berhasil 0% loss.
+
+---
+
+## Soal 3 — Pulau-pulau yang Terpisah (Routing Statis)
+
+### Tujuan Soal
+Menghubungkan seluruh subnet dengan routing statis, **jumlah rute sesedikit mungkin**:
+router selain Gendo cukup satu default route ke atas + rute ke subnet di bawahnya; Gendo memakai
+default route ke NAT1.
+
+### Desain Rute
+- **Gendo:** `default` via NAT1 (dibaca langsung dari lease DHCP) + **16 rute LAN**, masing-masing
+  melalui neighbor yang **benar-benar terhubung langsung**.
+- **Router cabang** (Yui, Fuyutsuki, Shigeru, Asuka, Hikari): default ke atas + satu rute per LAN anak.
+- **Router daun** (Mari, Rei, Shinji, Maya, Toji, Makoto, Misato, Kaji, Kaworu, Kensuke, Ritsuko):
+  hanya satu default route.
+- Link transit `/30` tidak dirutekan karena kedua ujungnya terhubung langsung (connected route
+  dibuat kernel otomatis).
+
+### Script
+`scripts/03-routing/<Node>.sh` → `/root/03-<Node>.sh`, representatif **`Soal_3.sh`** (Fuyutsuki):
+
+```sh
+ip route replace default via 192.221.4.117          # ke Gendo
+ip route replace 192.221.3.192/27 via 192.221.4.150 # Medic (LAN Maya)
+ip route replace 192.221.4.80/29  via 192.221.4.130 # Dogma (LAN Toji)
+```
+
+Gendo (ringkas):
+```sh
+GW=$(ip -4 route show dev eth1 | awk '/default/ {print $3; exit}')
+[ -n "$GW" ] && ip route replace default via "$GW"
+
+ip route replace 192.221.0.0/23   via 192.221.4.110   # Quarters (via Yui)
+ip route replace 192.221.3.0/25   via 192.221.4.110   # Hangar
+ip route replace 192.221.4.32/28  via 192.221.4.110   # Dock
+ip route replace 192.221.4.0/27   via 192.221.4.110   # Garden (Shinji di bawah Yui)
+ip route replace 192.221.3.192/27 via 192.221.4.118   # Medic (via Fuyutsuki)
+ip route replace 192.221.4.64/29  via 192.221.4.118   # Terminal
+ip route replace 192.221.4.80/29  via 192.221.4.118   # Dogma (via Fuyutsuki)
+ip route replace 192.221.4.88/29  via 192.221.4.122   # Monolith (via Shigeru)
+ip route replace 192.221.4.56/29  via 192.221.4.122   # Radar (via Shigeru)
+ip route replace 192.221.4.72/29  via 192.221.4.126   # Cage (via Misato)
+ip route replace 192.221.4.100/30 via 192.221.4.134   # Intel (via Kaji)
+ip route replace 192.221.4.96/30  via 192.221.4.138   # Archive (via Asuka)
+ip route replace 192.221.4.48/29  via 192.221.4.138   # Lab (via Asuka)
+ip route replace 192.221.3.128/26 via 192.221.4.138   # Bunker (via Asuka)
+ip route replace 192.221.2.0/24   via 192.221.4.166   # Comm (via Hikari)
+ip route replace 192.221.3.224/27 via 192.221.4.166   # Relay (via Hikari)
+```
+
+### Catatan "Nexthop has invalid gateway"
+Kernel menolak `ip route ... via <X>` bila X tidak reachable lewat subnet yang terhubung langsung.
+Kesalahan awal (rute LAN anak ditunjuk langsung ke router cucu, mis. Dogma via `.4.130` milik Toji)
+menghasilkan 6 rute gagal. Perbaikan: setiap rute memakai neighbor langsung (Dogma via Fuyutsuki
+`.4.118`, Radar via Shigeru `.4.122`, Bunker/Lab via Asuka `.4.138`, Relay via Hikari `.4.166`,
+Garden via Yui `.4.110`). Setelah perbaikan: **0 error**, 16 rute terpasang.
+
+### Cara Uji
+```sh
+ip route                                   # Gendo: 16 "via" + default
+ip route get 192.221.3.130                 # -> via 192.221.4.138 dev eth9
+# dari Armisael (192.221.4.91):
+ping -c 3 192.221.4.82     # Lilith
+ping -c 3 192.221.3.130    # Sachiel
+ping -c 3 192.221.2.2      # Comm-Net
+```
+
+---
+
+## Soal 4 — Haus Kabar dari Dunia Luar (NAT + DNS)
+
+### Tujuan Soal
+Memberi seluruh jaringan akses internet lewat Gendo, **tanpa perlu mengubah konfigurasi saat IP NAT1
+berganti**; hanya trafik dari prefix internal yang keluar lewat NAT1 yang diterjemahkan, sedangkan
+trafik antar-LAN tetap membawa alamat asli pengirim.
+
+### Script — `Soal_4.sh` (`/root/04-Gendo.sh`)
+```sh
+IIF=eth1
+PFX=192.221.0.0/21
+
+iptables -t nat -C POSTROUTING -o "$IIF" -s "$PFX" -j MASQUERADE 2>/dev/null || \
+iptables -t nat -A POSTROUTING -o "$IIF" -s "$PFX" -j MASQUERADE
+```
+
+### Alasan Desain
+| Kebutuhan soal | Cara dipenuhi |
+|---|---|
+| Tidak berubah saat IP NAT1 berganti | Rule **tidak memuat alamat**: match pada interface `-o eth1`, aksi `MASQUERADE` mengikuti IP eth1 saat itu |
+| Hanya trafik internal yang keluar lewat NAT1 | `-s 192.221.0.0/21` |
+| Antar-LAN tetap alamat asli | trafik antar-LAN keluar lewat interface lain, sehingga tidak match `-o eth1` |
+| Idempoten | `-C` sebelum `-A`; aman dijalankan ulang oleh `init.sh` |
+
+### DNS
+`/etc/resolv.conf` node diisi `nameserver 8.8.8.8`. Catatan: pada lab ini `192.168.122.1`
+(gateway NAT1) **tidak menjawab UDP/53**, sehingga resolver harus diarahkan ke `8.8.8.8`.
+Pada soal 6 pengisian resolver ini dipasang sebagai hook `up` di `/etc/network/interfaces`
+sehingga bertahan setelah restart.
+
+### Cara Uji
+```sh
+# di Gendo
+iptables -t nat -L POSTROUTING -nv       # 1 rule MASQUERADE + counter bertambah
+
+# dari Armisael dan Lilith
+ping -c 3 8.8.8.8
+ping -c 3 deb.debian.org
+```
+
+### Hasil
+Kedua host berhasil `ping 8.8.8.8` dan `ping deb.debian.org` (0% loss). Counter rule MASQUERADE
+bertambah setiap ada trafik keluar.
+
+---
+
+## Soal 5 — Pintu Depan Dikunci Rapat (Firewall Gendo)
+
+### Tujuan Soal
+Policy `INPUT` dan `FORWARD` menjadi `DROP`, lalu izinkan: (a) balasan koneksi yang sudah ada,
+(b) trafik internal ke internet, (c) trafik antar-LAN, (d) trafik internal ke Gendo sendiri.
+Loopback dan DHCP dari NAT1 harus tetap jalan. Soal 2–4 harus tetap berfungsi.
+
+### Script — `Soal_5.sh` (`/root/05-Gendo.sh`)
+```sh
+PFX=192.221.0.0/21
+UPLINK=eth1
+
+iptables -F INPUT; iptables -F FORWARD; iptables -F OUTPUT
+
+iptables -A INPUT -i lo -j ACCEPT                                          # loopback
+iptables -A INPUT   -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT   # (a)
+iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT   # (a)
+iptables -A INPUT -i "$UPLINK" -p udp --sport 67 --dport 68 -j ACCEPT      # DHCP NAT1
+iptables -A INPUT -s "$PFX" -j ACCEPT                                      # (d)
+iptables -A FORWARD -s "$PFX" -d "$PFX" -j ACCEPT                          # (c)
+iptables -A FORWARD -s "$PFX" -o "$UPLINK" -j ACCEPT                       # (b)
+
+iptables -P INPUT DROP
+iptables -P FORWARD DROP
+iptables -P OUTPUT ACCEPT
+```
+
+### Alasan Desain
+- Urutan wajib: seluruh rule `ACCEPT` dipasang **sebelum** policy diubah ke `DROP`.
+- `OUTPUT` tetap `ACCEPT` agar router boleh memulai koneksi.
+- Rule DHCP (`udp 67→68` di eth1) wajib ada; tanpanya lease berakhir ≤1 jam dan eth1 mati.
+- `iptables -F` di awal membuat script idempoten: jumlah baris `iptables -S` selalu 7 rule
+  (ini juga yang diuji soal 18).
+
+### Cara Uji
+```sh
+# di Gendo
+iptables -S
+# -P INPUT DROP, -P FORWARD DROP, -P OUTPUT ACCEPT, 7 rule -A
+
+# soal 2-4 harus tetap jalan
+ip -br a show eth1                 # lease DHCP masih ada
+# dari Armisael
+ping -c 3 8.8.8.8
+ping -c 3 192.221.3.130            # antar-LAN
+```
+
+---
+
+## Soal 6 — Alamat Para Pilot (IP Permanen Non-Router)
+
+### Tujuan Soal
+Memberi IP statis dan gateway ke **semua node non-router** sesuai aturan alamat glosarium,
+disimpan agar bertahan setelah restart.
+
+### Cara Pengerjaan
+Konfigurasi ditulis ke **`/etc/network/interfaces`** pada tiap container melalui **GNS3 files API** —
+file yang sama dengan yang diedit menu *Edit network configuration* di GUI. Tidak ada script di dalam
+node non-router, sehingga tampilan konfigurasi identik dengan pengaturan lewat GNS3.
+
+Contoh isi (Unit-01):
+```
+auto lo
+iface lo inet loopback
+
+auto eth0
+iface eth0 inet static
+    address 192.221.4.74
+    netmask 255.255.255.248
+    gateway 192.221.4.73
+    up echo 'nameserver 8.8.8.8' > /etc/resolv.conf
+```
+
+Hook `up` menulis resolver setiap interface dinyalakan, sehingga DNS bertahan setelah restart.
+
+### Tabel Alamat Seluruh Node Non-Router
+
+| Node | IP | Gateway | Node | IP | Gateway |
+|---|---|---|---|---|---|
+| Quarters | 192.221.0.2/23 | .0.1 | Magi-Casper | 192.221.4.66/29 | .4.65 |
+| Comm-Net | 192.221.2.2/24 | .2.1 | Magi-Balthasar | 192.221.4.67/29 | .4.65 |
+| Hangar-Crew | 192.221.3.2/25 | .3.1 | Magi-Melchior | 192.221.4.68/29 | .4.65 |
+| Sachiel | 192.221.3.130/26 | .3.129 | Unit-01 | 192.221.4.74/29 | .4.73 |
+| Pen-Pen | 192.221.3.194/27 | .3.193 | Unit-02 | 192.221.4.75/29 | .4.73 |
+| Medic-Bay | 192.221.3.195/27 | .3.193 | Unit-00 | 192.221.4.76/29 | .4.73 |
+| Relay-Node | 192.221.3.226/27 | .3.225 | Lilith | 192.221.4.82/29 | .4.81 |
+| Garden-Staff | 192.221.4.2/27 | .4.1 | Adam | 192.221.4.83/29 | .4.81 |
+| Dock-Crew | 192.221.4.34/28 | .4.33 | Zeruel | 192.221.4.90/29 | .4.89 |
+| Entry-Plug | 192.221.4.50/29 | .4.49 | Armisael | 192.221.4.91/29 | .4.89 |
+| Dummy-Plug | 192.221.4.51/29 | .4.49 | Radar-Array | 192.221.4.58/29 | .4.57 |
+| Archive-Vault | 192.221.4.98/30 | .4.97 | Spy | 192.221.4.102/30 | .4.101 |
+| Tokyo3-Core | 192.221.4.106/30 | .4.105 | | | |
+
+### Cara Uji
+```sh
+# di Unit-01
+ip -br a                    # eth0 192.221.4.74/29
+ping -c 3 192.221.4.73      # gateway, 0% loss
+
+# restart container lalu ulangi: alamat kembali otomatis dari /etc/network/interfaces
+```
+
+---
+
+## Soal 7 — Membangunkan MAGI (Listener)
+
+### Tujuan Soal
+Mengaktifkan Casper, Balthasar, dan Melchior sebagai peladen: pasang `iptables` dan
+`netcat-traditional` lewat `/root/<nama>.sh`, lalu nyalakan listener sesuai port glosarium
+(Casper 5000, Balthasar 5000 & 5001, Melchior 5000). Kirim pesan dari Lilith ke ketiganya.
+
+### Script — `Soal_7.sh` (`/root/magi-balthasar.sh` sebagai contoh; Casper/Melchior sama dengan satu port)
+```sh
+export DEBIAN_FRONTEND=noninteractive
+
+if ! command -v iptables >/dev/null 2>&1; then
+    apt-get update -qq || echo "WARN: apt update failed"
+    apt-get install -y -qq iptables || echo "WARN: iptables install failed"
+fi
+if ! dpkg -l netcat-traditional 2>/dev/null | grep -q '^ii'; then
+    apt-get update -qq || echo "WARN: apt update failed"
+    apt-get install -y -qq netcat-traditional || echo "WARN: netcat-traditional install failed"
+fi
+
+: > /root/balthasar-5000.log
+pkill -f "nc -l -p 5000" 2>/dev/null
+nohup sh -c 'while true; do nc -l -p 5000 >> /root/balthasar-5000.log 2>/dev/null; done' >/dev/null 2>&1 &
+
+: > /root/balthasar-5001.log
+pkill -f "nc -l -p 5001" 2>/dev/null
+nohup sh -c 'while true; do nc -l -p 5001 >> /root/balthasar-5001.log 2>/dev/null; done' >/dev/null 2>&1 &
+```
+
+### Cara Uji
+```sh
+# cek listener
+ss -lnt | grep -E ':5000|:5001'
+
+# dari Lilith (192.221.4.82)
+echo "halo casper"    | nc -w2 192.221.4.66 5000
+echo "halo balthasar" | nc -w2 192.221.4.67 5000
+echo "halo balthasar 5001" | nc -w2 192.221.4.67 5001
+echo "halo melchior"  | nc -w2 192.221.4.68 5000
+
+# pesan diterima (catatan: listener versi soal 11 menyimpan ke /tmp)
+cat /root/balthasar-5000.log
+cat /root/balthasar-5001.log
+```
+
+### Hasil
+Keempat pengiriman diterima; isi log membuktikan pesan sampai ke masing-masing MAGI.
+
+---
+
+## Soal 8 — Mengenali Kondisi Normal (Layanan Dasar)
+
+### Tujuan Soal
+Pen-Pen dan Tokyo3-Core harus melayani lebih dulu sebelum dilindungi: port 80 menjawab
+`Welcome to {hostname}`, port 8080 di Tokyo3-Core menjawab `syifa imutz`. Port yang tidak dilayani
+harus **langsung gagal**, bukan menggantung.
+
+### Script — `Soal_8.sh` (`/root/tokyo3-core.sh`)
+```sh
+# alpinet memakai nc busybox; debinet memakai netcat-traditional untuk `nc -l -p`
+if command -v apt-get >/dev/null 2>&1 && ! dpkg -l netcat-traditional 2>/dev/null | grep -q '^ii'; then
+    apt-get update -qq || echo "WARN: apt update failed"
+    apt-get install -y -qq netcat-traditional || echo "WARN: netcat-traditional install failed"
+fi
+
+: > /root/tokyo3-80.log
+pkill -f "nc -l -p 80" 2>/dev/null
+nohup sh -c 'while true; do printf "Welcome to $(hostname)\n" | nc -l -p 80; done' >/dev/null 2>&1 &
+
+: > /root/tokyo3-8080.log
+pkill -f "nc -l -p 8080" 2>/dev/null
+nohup sh -c 'while true; do printf "syifa imutz\n" | nc -l -p 8080; done' >/dev/null 2>&1 &
+```
+
+### Cara Uji
+```sh
+# dari Lilith
+echo test | nc -w2 192.221.3.194 80     # Welcome to Pen-Pen
+echo test | nc -w2 192.221.4.106 80     # Welcome to Tokyo3-Core
+echo test | nc -w2 192.221.4.106 8080   # syifa imutz
+
+# port tidak dilayani harus langsung gagal (rc=1), bukan menggantung
+nc -w2 192.221.4.106 22; echo "exit=$?"
+```
+
+### Hasil
+| Target | Keluaran | Exit |
+|---|---|---|
+| Pen-Pen:80 | `Welcome to Pen-Pen` | 0 |
+| Tokyo3-Core:80 | `Welcome to Tokyo3-Core` | 0 |
+| Tokyo3-Core:8080 | `syifa imutz` | 0 |
+| Tokyo3-Core:22 | *(kosong)* | **1 (seketika)** |
+
+---
+
+## Soal 9 — Jalur Belakang Diutak-atik (Repair `break_routing.sh`)
+
+### Tujuan Soal
+Menjalankan `break_routing.sh` di Shigeru, menemukan **semua** penyebab, memperbaiki, lalu
+membuktikan Lilith bisa ping Armisael kembali.
+
+### Gejala
+```
+Lilith -> Armisael (192.221.4.91) : 100% packet loss
+Armisael -> gateway (192.221.4.89) : berhasil
+```
+
+### Penyebab — script menanam **empat** kerusakan
+| # | Kerusakan | Akibat |
+|---|---|---|
+| 1 | `echo 0 > /proc/sys/net/ipv4/ip_forward` | Shigeru tidak meneruskan paket |
+| 2 | `ip route replace default via 192.221.4.154 dev eth2` | default diarahkan ke **Makoto**, bukan Gendo (`.4.121`) |
+| 3 | `ip route add blackhole 192.221.4.72/29` | LAN Cage dibuang |
+| 4 | `ip rule add iif eth0 lookup 100` + table 100 `unreachable default` | paket **dari** LAN Monolith dibuang sebelum tabel main dibaca |
+
+**Mengapa gejalanya begitu:** ping Armisael→`.89` adalah pengiriman lokal (tidak melewati aturan policy),
+sehingga berhasil. Semua paket yang harus **diteruskan** keluar LAN mati di aturan policy nomor 90.
+
+### Script Perbaikan — `Soal_9.sh` (`/root/09-Shigeru.sh`)
+```sh
+echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || sysctl -w net.ipv4.ip_forward=1 >/dev/null
+
+ip rule del iif eth0 lookup 100 priority 90 2>/dev/null
+ip rule del iif eth0 lookup 100 2>/dev/null
+ip route flush table 100 2>/dev/null
+
+ip route del blackhole 192.221.4.72/29 2>/dev/null
+
+ip route replace default via 192.221.4.121 dev eth1
+
+[ -f /root/03-Shigeru.sh ] && /bin/sh /root/03-Shigeru.sh
+```
+
+### Cara Uji
+```sh
+# sebelum: gagal
+# sesudah:
+ping -c 3 192.221.4.91        # dari Lilith -> 0% loss
+ip rule show                  # rule 90 hilang
+ip route                      # default via 192.221.4.121
+cat /proc/sys/net/ipv4/ip_forward   # 1
+```
+
+---
+
+## Soal 10 — Para Pilot Terkunci di Dalam (Repair `break_nat.sh`)
+
+### Tujuan Soal
+Menjalankan `break_nat.sh` di **Misato dan Gendo** (file sama), menjelaskan mengapa Cage terdampak
+tetapi Intel tidak, memperbaiki, lalu membuktikan Unit-01 bisa ping 8.8.8.8 dan menyebut router mana
+yang menterjemahkan alamat sumber.
+
+### Gejala
+```
+Unit-01 (Cage)  -> 8.8.8.8 : gagal
+Spy     (Intel) -> 8.8.8.8 : berhasil
+Cage -> Lilith             : berhasil (antar-LAN)
+```
+
+### Penyebab — dua kerusakan dari file yang sama
+**Di Misato:**
+```
+-A POSTROUTING -s 192.221.4.72/29 ! -d 192.221.0.0/16 -o eth1 -j SNAT --to-source 172.31.99.1
+```
+Trafik Cage yang keluar Misato diubah alamat sumbernya menjadi `172.31.99.1` (alamat yang tidak ada),
+sehingga balasan tidak pernah kembali.
+
+**Di Gendo:**
+```
+-A POSTROUTING -s 192.221.4.64/29 -o eth1 -j RETURN
+```
+`RETURN` dipasang **sebelum** MASQUERADE → trafik LAN Terminal (MAGI) tidak diterjemahkan.
+
+### Mengapa Cage terdampak tetapi Intel tidak
+```
+Unit-01 (Cage)  → Misato → Gendo → NAT1 → internet    ← melewati Misato
+Spy     (Intel) → Kaji   → Gendo → NAT1 → internet    ← tidak melewati Misato
+```
+Hanya jalur Cage yang melewati Misato, sehingga hanya Cage yang alamat sumbernya dirusak.
+Ping Cage→Lilith tetap berhasil karena trafik antar-LAN tidak match `! -d 192.221.0.0/16`.
+
+### Router yang menterjemahkan alamat sumber
+**Gendo**, melalui `MASQUERADE -o eth1 -s 192.221.0.0/21`. Misato adalah router murni dan tidak boleh
+melakukan translasi apa pun.
+
+### Script Perbaikan — `Soal_10.sh`
+`/root/10-Misato.sh`:
+```sh
+BOGUS=172.31.99.1
+while iptables -t nat -S POSTROUTING 2>/dev/null | grep -v '^-P' | grep -q -- "--to-source $BOGUS"; do
+    num=$(iptables -t nat -S POSTROUTING | grep -v '^-P' | grep -n -- "--to-source $BOGUS" | head -1 | cut -d: -f1)
+    [ -n "$num" ] || break
+    iptables -t nat -D POSTROUTING "$num" || break
+done
+```
+Catatan: `iptables -C` tidak bisa dipakai karena rule tersimpan dengan klausa `! -d 192.221.0.0/16`,
+sehingga penghapusan dilakukan **berdasarkan nomor rule**.
+
+`/root/10-Gendo.sh`:
+```sh
+while iptables -t nat -C POSTROUTING -s 192.221.4.64/29 -o eth1 -j RETURN 2>/dev/null; do
+    iptables -t nat -D POSTROUTING -s 192.221.4.64/29 -o eth1 -j RETURN
+done
+while iptables -t nat -C POSTROUTING -o eth1 -j RETURN 2>/dev/null; do
+    iptables -t nat -D POSTROUTING -o eth1 -j RETURN
+done
+
+[ -f /root/04-Gendo.sh ] && /bin/sh /root/04-Gendo.sh
+```
+
+### Cara Uji
+```sh
+# sebelum perbaikan
+ping -c 3 8.8.8.8        # di Unit-01: gagal
+# sesudah perbaikan
+ping -c 3 8.8.8.8        # di Unit-01: berhasil
+ping -c 3 8.8.8.8        # di Spy: berhasil (memang tidak pernah rusak)
+
+iptables -t nat -S POSTROUTING   # Misato: kosong
+iptables -t nat -L POSTROUTING -nv   # Gendo: 1 MASQUERADE + counter
+```
+
+---
+
 ## Soal 11 — Casper Harus Jadi Hantu
 
 ### Tujuan Soal
